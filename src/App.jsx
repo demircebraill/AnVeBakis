@@ -1,54 +1,49 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import Navbar from './components/Navbar';
-import Footer from './components/Footer';
-import Home from './pages/Home';
-import Cart from './pages/Cart';
-import Admin from './pages/Admin';
-import Login from './pages/Login';
-import Favorites from './pages/Favorites';
-import ProductDetail from './pages/ProductDetail';
-import Brands from './pages/Brands'; 
-import Checkout from './pages/Checkout';
-import Hesabim from './pages/Hesabim';
-import CategoryPage from './pages/CategoryPage';
+import Navbar   from './components/Navbar';
+import Footer   from './components/Footer';
+import { ToastProvider } from './components/Toast';
 
-// Yeni oluşturduğumuz sayfalar
-import Kadin from './pages/Kadin';
-import Erkek from './pages/Erkek';
-import Unisex from './pages/Unisex';
-import Sale from './pages/Sale'; // İsim değişikliği burada!
+import Home          from './pages/Home';
+import Cart          from './pages/Cart';
+import Admin         from './pages/Admin';
+import Login         from './pages/Login';
+import Favorites     from './pages/Favorites';
+import ProductDetail from './pages/ProductDetail';
+import Brands        from './pages/Brands';
+import Checkout      from './pages/Checkout';
+import Hesabim       from './pages/Hesabim';
+import CategoryPage  from './pages/CategoryPage';
 
 function App() {
   return (
     <Router>
-      <Navbar /> 
-      
-      <div className="app-container" style={{ minHeight: '80vh' }}>
-        <Routes>
-          {/* Ana Sayfa */}
-          <Route path="/" element={<Home />} />
-          
-          {/* Koleksiyon Sayfaları */}
-          <Route path="/kadin" element={<Kadin />} />
-          <Route path="/erkek" element={<Erkek />} />
-          <Route path="/unisex" element={<Unisex />} />
-          <Route path="/sale" element={<Sale />} /> {/* Rota yolunu da güncelledik */}
+      <ToastProvider>
+        <Navbar />
+        <div style={{ minHeight: '80vh' }}>
+          <Routes>
+            <Route path="/"          element={<Home />} />
 
-          {/* Diğer Rotalar */}
-          <Route path="/kategori/:categoryId" element={<CategoryPage />} />
-          <Route path="/markalar" element={<Brands />} /> 
-          <Route path="/marka/:markaAd" element={<CategoryPage />} />
-          <Route path="/sepet" element={<Cart />} />
-          <Route path="/favoriler" element={<Favorites />} />
-          <Route path="/urun/:id" element={<ProductDetail />} />
-          <Route path="/giris" element={<Login />} />
-          <Route path="/admin" element={<Admin />} />
-          <Route path="/hesabim" element={<Hesabim />} />
-          <Route path="/checkout" element={<Checkout />} />
-        </Routes>
-      </div>
+            {/* Koleksiyon sayfaları — CategoryPage ile birleştirildi */}
+            <Route path="/kadin"   element={<CategoryPage defaultCategory="kadin" />} />
+            <Route path="/erkek"   element={<CategoryPage defaultCategory="erkek" />} />
+            <Route path="/unisex"  element={<CategoryPage defaultCategory="unisex" />} />
+            <Route path="/sale"    element={<CategoryPage defaultCategory="sale" />} />
 
-      <Footer />
+            {/* Diğer rotalar */}
+            <Route path="/kategori/:categoryId" element={<CategoryPage />} />
+            <Route path="/markalar"             element={<Brands />} />
+            <Route path="/marka/:markaAd"       element={<CategoryPage />} />
+            <Route path="/urun/:id"             element={<ProductDetail />} />
+            <Route path="/sepet"                element={<Cart />} />
+            <Route path="/favoriler"            element={<Favorites />} />
+            <Route path="/giris"                element={<Login />} />
+            <Route path="/admin"                element={<Admin />} />
+            <Route path="/hesabim"              element={<Hesabim />} />
+            <Route path="/checkout"             element={<Checkout />} />
+          </Routes>
+        </div>
+        <Footer />
+      </ToastProvider>
     </Router>
   );
 }

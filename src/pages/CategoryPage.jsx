@@ -1,196 +1,274 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { ShoppingCart, Heart, Tag, ChevronLeft, Filter, X } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { ShoppingCart, Heart, Filter, X, ChevronLeft, ArrowUpDown, Tag } from 'lucide-react';
 import { useGlobal } from '../context/CartContext';
+import { productService } from '../services/productService';
+import { useToast } from '../components/Toast';
+import { BRAND_NAMES } from '../data/brands';
 
-const CategoryPage = () => {
-  const { categoryId, markaAd } = useParams(); 
-  const { sepeteEkle, favoriIslem, favoriler } = useGlobal();
-  
-  // State Yönetimi
-  const [anaListe, setAnaListe] = useState([]); // Kategoriye ait tüm ürünler
-  const [sergilenenUrunler, setSergilenenUrunler] = useState([]); // Filtrelenmiş ürünler
-  const [baslik, setBaslik] = useState('');
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
+const FILTER_GROUPS = [
+  { id: 'Çerçeve Şekli', baslik: 'Çerçeve Şekli', secenekler: ['Kare', 'Pilot', 'Yuvarlak', 'Oval', 'Cat Eye', 'Geometric'] },
+  { id: 'Cam Özelliği',  baslik: 'Cam Özelliği',  secenekler: ['Polarize', 'UV400', 'Mavi Işık'] },
+  { id: 'Cam Rengi',     baslik: 'Cam Rengi',      secenekler: ['Siyah', 'Kahverengi', 'Füme', 'Gold', 'Yeşil', 'Mavi'] },
+];
 
-  // Filtre Değerleri State'i
-  const [tempFilters, setTempFilters] = useState({ minPrice: '', maxPrice: '', selectedFeatures: {} });
-  const [activeFilters, setActiveFilters] = useState({ minPrice: '', maxPrice: '', selectedFeatures: {} });
+const SORT_OPTIONS = [
+  { value: 'default',   label: 'Önerilen' },
+  { value: 'cheap',     label: 'Fiyat: Artan' },
+  { value: 'expensive', label: 'Fiyat: Azalan' },
+  { value: 'newest',    label: 'En Yeni' },
+];
 
-  // 1. Etki: Sayfa yüklendiğinde veya URL değiştiğinde ana listeyi hazırla
+const EMPTY_FILTERS = { minPrice: '', maxPrice: '', selectedFeatures: {} };
+
+const CategoryPage = ({ defaultCategory } = {}) => {
+  const { categoryId, markaAd } = useParams();
+  const navigate = useNavigate();
+  const { sepeteEkle, favoriIslem, isFavori } = useGlobal();
+  const { showToast } = useToast();
+
+  const [anaListe, setAnaListe]       = useState([]);
+  const [baslik, setBaslik]           = useState('');
+  const [filterOpen, setFilterOpen]   = useState(false);
+  const [sortOrder, setSortOrder]     = useState('default');
+  const [tempFilters, setTempFilters] = useState(EMPTY_FILTERS);
+  const [activeFilters, setActiveFilters] = useState(EMPTY_FILTERS);
+
+  const effectiveCategory = defaultCategory || categoryId;
+
+  // Load and filter by category/brand
   useEffect(() => {
-    const tumGozlukler = JSON.parse(localStorage.getItem('gozlukler') || '[]');
-    let filtrelenmis = [];
-    
+    const all = productService.getAll();
+    let list = [];
+
     if (markaAd) {
-      filtrelenmis = tumGozlukler.filter(g => g.ozellikler?.Marka?.toLowerCase() === markaAd.toLowerCase());
-      setBaslik(`${markaAd} Koleksiyonu`);
-    } 
-    else if (categoryId === 'kadin') {
-      // YENİ: Kadın sayfasında hem Kadın hem de ortak Unisex ürünler sergilenir
-      filtrelenmis = tumGozlukler.filter(g => g.kategori === 'Kadın' || g.kategori === 'Unisex');
+      const decoded = decodeURIComponent(markaAd);
+      list = all.filter(g => (g.ozellikler?.Marka || '').toLowerCase() === decoded.toLowerCase());
+      setBaslik(`${decoded} Koleksiyonu`);
+    } else if (effectiveCategory === 'kadin') {
+      list = all.filter(g => ['Kadın', 'Unisex'].includes(g.kategori));
       setBaslik('Kadın Koleksiyonu');
-    } else if (categoryId === 'erkek') {
-      // YENİ: Erkek sayfasında hem Erkek hem de ortak Unisex ürünler sergilenir
-      filtrelenmis = tumGozlukler.filter(g => g.kategori === 'Erkek' || g.kategori === 'Unisex');
+    } else if (effectiveCategory === 'erkek') {
+      list = all.filter(g => ['Erkek', 'Unisex'].includes(g.kategori));
       setBaslik('Erkek Koleksiyonu');
-    } else if (categoryId === 'unisex') {
-      // YENİ: Sadece bağımsız Unisex sayfasında listeleme
-      filtrelenmis = tumGozlukler.filter(g => g.kategori === 'Unisex');
+    } else if (effectiveCategory === 'unisex') {
+      list = all.filter(g => g.kategori === 'Unisex');
       setBaslik('Unisex Koleksiyonu');
-    } else if (categoryId === 'indirim') {
-      // GÜNCELLENDİ: Etiketi İndirimli olan veya indirim yüzdesi barındıran tüm ürünler süzülür
-      filtrelenmis = tumGozlukler.filter(g => g.etiket === 'İndirimli' || (g.indirimYuzdesi && g.indirimYuzdesi > 0));
-      setBaslik('Fırsat Ürünleri (İndirimli)');
+    } else if (effectiveCategory === 'indirim' || effectiveCategory === 'sale') {
+      list = all.filter(g => g.etiket === 'İndirimli' || g.indirimYuzdesi > 0);
+      setBaslik('İndirimli Ürünler');
     } else {
-      filtrelenmis = tumGozlukler;
+      list = all;
       setBaslik('Tüm Ürünler');
     }
 
-    setAnaListe(filtrelenmis);
-    setSergilenenUrunler(filtrelenmis);
-    // Filtreleri sıfırla (Kategori değişince eski filtreler kalmasın)
-    const empty = { minPrice: '', maxPrice: '', selectedFeatures: {} };
-    setTempFilters(empty);
-    setActiveFilters(empty);
-  }, [categoryId, markaAd]);
+    setAnaListe(list);
+    setActiveFilters(EMPTY_FILTERS);
+    setTempFilters(EMPTY_FILTERS);
+    window.scrollTo({ top: 0 });
+  }, [effectiveCategory, markaAd]);
 
-  // 2. Etki: Filtreler uygulandığında listeyi süz
-  useEffect(() => {
-    let sonuc = anaListe.filter(urun => {
-      const fiyat = Number(urun.fiyat);
-      const min = activeFilters.minPrice ? fiyat >= Number(activeFilters.minPrice) : true;
-      const max = activeFilters.maxPrice ? fiyat <= Number(activeFilters.maxPrice) : true;
+  const handleAddCart = useCallback((urun) => {
+    sepeteEkle(urun);
+    showToast(`${urun.ad} sepete eklendi`, 'success');
+  }, [sepeteEkle, showToast]);
 
-      const featureMatch = Object.keys(activeFilters.selectedFeatures).every(key => {
-        const seciliOpsiyonlar = activeFilters.selectedFeatures[key];
-        if (!seciliOpsiyonlar || seciliOpsiyonlar.length === 0) return true;
-        return seciliOpsiyonlar.includes(urun.ozellikler?.[key]);
-      });
+  const handleFav = useCallback((urun) => {
+    const wasIn = isFavori(urun.id);
+    favoriIslem(urun);
+    showToast(wasIn ? 'Favorilerden kaldırıldı' : 'Favorilere eklendi', wasIn ? 'info' : 'success');
+  }, [favoriIslem, isFavori, showToast]);
 
-      return min && max && featureMatch;
-    });
-    setSergilenenUrunler(sonuc);
-  }, [activeFilters, anaListe]);
-
-  const handleFeatureToggle = (key, value) => {
+  const handleFeatureToggle = useCallback((key, value) => {
     setTempFilters(prev => {
-      const current = prev.selectedFeatures[key] || [];
-      const updated = current.includes(value) ? current.filter(v => v !== value) : [...current, value];
+      const cur = prev.selectedFeatures[key] || [];
+      const updated = cur.includes(value) ? cur.filter(v => v !== value) : [...cur, value];
       return { ...prev, selectedFeatures: { ...prev.selectedFeatures, [key]: updated } };
     });
-  };
+  }, []);
 
-  const filtreGruplari = [
-    { id: 'Marka', baslik: "Marka", secenekler: ["RAY-BAN", "PRADA", "GUCCI", "TOM FORD", "VOGUE", "OAKLEY"] },
-    { id: 'CamRengi', baslik: "Cam Rengi", secenekler: ["Füme", "Siyah", "Kahverengi", "Mavi", "Yeşil"] },
-    { id: 'CerceveSekli', baslik: "Çerçeve Şekli", secenekler: ["Kare", "Pilot", "Yuvarlak", "Oval", "Cat Eye"] },
-    { id: 'FiltreTipi', baslik: "Filtre Tipi", secenekler: ["Polarize", "UV400", "Mavi Işık"] },
-    { id: 'Ekartman', baslik: "Ekartman", secenekler: ["48", "50", "52", "54", "56", "58"] }
-  ];
+  const applyFilters = useCallback(() => {
+    setActiveFilters(tempFilters);
+    setFilterOpen(false);
+  }, [tempFilters]);
+
+  const resetFilters = useCallback(() => {
+    setTempFilters(EMPTY_FILTERS);
+    setActiveFilters(EMPTY_FILTERS);
+  }, []);
+
+  const activeCount = useMemo(() =>
+    Object.values(activeFilters.selectedFeatures).flat().length +
+    (activeFilters.minPrice ? 1 : 0) + (activeFilters.maxPrice ? 1 : 0),
+  [activeFilters]);
+
+  const sergilenen = useMemo(() => {
+    let list = anaListe.filter(u => {
+      const fiyat = Number(u.fiyat);
+      if (activeFilters.minPrice && fiyat < Number(activeFilters.minPrice)) return false;
+      if (activeFilters.maxPrice && fiyat > Number(activeFilters.maxPrice)) return false;
+      for (const [key, vals] of Object.entries(activeFilters.selectedFeatures)) {
+        if (!vals?.length) continue;
+        if (!vals.includes(u.ozellikler?.[key])) return false;
+      }
+      return true;
+    });
+    if (sortOrder === 'cheap')     list = [...list].sort((a, b) => a.fiyat - b.fiyat);
+    if (sortOrder === 'expensive') list = [...list].sort((a, b) => b.fiyat - a.fiyat);
+    if (sortOrder === 'newest')    list = [...list].sort((a, b) => b.id - a.id);
+    return list;
+  }, [anaListe, activeFilters, sortOrder]);
+
+  const backPath  = markaAd ? '/markalar' : '/';
+  const backLabel = markaAd ? 'Markalara Dön' : 'Ana Sayfa';
 
   return (
-    <div style={{ position: 'relative' }}>
-      <style>{`
-        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
-        .filter-active { border-color: #D4AF37 !important; background: #1a1a1a !important; color: #D4AF37 !important; }
-        .urun-kart:hover { transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.05); }
-      `}</style>
+    <div style={{ minHeight: '100vh', background: '#fff' }}>
+      <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '32px 24px 80px' }}>
 
-      <div style={{ padding: '40px', maxWidth: '1200px', margin: '0 auto', minHeight: '80vh' }}>
-        <div style={{ marginBottom: '40px' }}>
-          <Link to={markaAd ? "/markalar" : "/"} style={backLinkStyle}>
-            <ChevronLeft size={16} /> {markaAd ? "Markalara Dön" : "Ana Sayfaya Dön"}
-          </Link>
-          <div style={{ borderLeft: '5px solid #D4AF37', paddingLeft: '20px', marginTop: '15px' }}>
-            <h1 style={{ fontSize: '2rem', fontWeight: 'bold', textTransform: 'uppercase', margin: 0 }}>{baslik}</h1>
-            <p style={{ color: '#666', marginTop: '5px' }}>{sergilenenUrunler.length} Ürün Listeleniyor</p>
-          </div>
+        {/* Breadcrumb */}
+        <button onClick={() => navigate(backPath)} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#999', cursor: 'pointer', fontSize: '0.85rem', marginBottom: '24px', padding: 0 }}>
+          <ChevronLeft size={16} /> {backLabel}
+        </button>
+
+        {/* Page header */}
+        <div style={{ borderLeft: '4px solid #D4AF37', paddingLeft: '20px', marginBottom: '32px' }}>
+          <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: '900', color: '#0a0a0a', letterSpacing: '-0.5px' }}>
+            {baslik}
+          </h1>
+          <p style={{ color: '#999', fontSize: '0.85rem', marginTop: '4px', fontWeight: '500' }}>
+            {sergilenen.length} ürün listeleniyor
+          </p>
         </div>
 
-        <div style={gridStyle}>
-          {sergilenenUrunler.length > 0 ? (
-            sergilenenUrunler.map((gozluk) => {
-              const isFavorited = favoriler.some(f => f.id === gozluk.id);
-              // YENİ: İndirim durumunun kontrolü
-              const hasIndirim = gozluk.etiket === 'İndirimli' || (gozluk.indirimYuzdesi && gozluk.indirimYuzdesi > 0);
+        {/* Filter / Sort Bar */}
+        <div style={{ display: 'flex', gap: '10px', marginBottom: '28px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {/* Sort */}
+          <select
+            value={sortOrder}
+            onChange={e => setSortOrder(e.target.value)}
+            style={{ padding: '10px 14px', border: '1.5px solid #e5e5e3', borderRadius: '12px', background: '#fff', fontSize: '0.85rem', fontWeight: '600', color: '#333', outline: 'none', cursor: 'pointer' }}
+          >
+            {SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+
+          {/* Filter button */}
+          <button onClick={() => { setTempFilters(activeFilters); setFilterOpen(true); }} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', background: '#0a0a0a', color: '#D4AF37', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem', marginLeft: 'auto' }}>
+            <Filter size={15} /> Filtrele {activeCount > 0 && `(${activeCount})`}
+          </button>
+        </div>
+
+        {/* Grid */}
+        {sergilenen.length > 0 ? (
+          <div className="product-grid">
+            {sergilenen.map(gozluk => {
+              const fav = isFavori(gozluk.id);
+              const hasDiscount = gozluk.etiket === 'İndirimli' || gozluk.indirimYuzdesi > 0;
+              const imgs = gozluk.resimler?.length > 0 ? gozluk.resimler : [gozluk.resim];
 
               return (
-                <div key={gozluk.id} className="urun-kart" style={cardStyle}>
-                  <Link to={`/urun/${gozluk.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                    <div style={imgContainer}>
-                      <img src={gozluk.resim} alt={gozluk.ad} style={imgStyle} />
-                      {/* GÜNCELLENDİ: Otomatik hesaplanan yüzde dinamik olarak basılıyor */}
-                      {hasIndirim && (
-                        <div style={indirimBadge}>
-                          <Tag size={12} /> {gozluk.indirimYuzdesi ? `-%${gozluk.indirimYuzdesi} İNDİRİM` : 'İNDİRİM'}
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ padding: '15px' }}>
-                      <span style={brandStyle}>{gozluk.ozellikler?.Marka || "Optik"}</span>
-                      <h3 style={nameStyle}>{gozluk.ad}</h3>
-                      
-                      {/* GÜNCELLENDİ: İndirim varsa eski çizili fiyat ve yeni fiyat alt alta/yan yana basılır */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                        {hasIndirim && gozluk.eskiFiyat && (
-                          <span style={eskiPriceStyle}>{gozluk.eskiFiyat} TL</span>
-                        )}
-                        <span style={{ ...priceStyle, color: hasIndirim ? '#e53e3e' : '#1a1a1a' }}>{gozluk.fiyat} TL</span>
+                <div key={gozluk.id} className="product-card" style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ position: 'relative' }}>
+                    <Link to={`/urun/${gozluk.id}`}>
+                      <div className="product-img-wrapper">
+                        <img className="img-primary"   src={imgs[0]}            alt={gozluk.ad} loading="lazy" />
+                        <img className="img-secondary" src={imgs[1] || imgs[0]} alt={gozluk.ad} loading="lazy" />
                       </div>
-                    </div>
-                  </Link>
-                  <div style={{ display: 'flex', gap: '10px', padding: '0 15px 15px' }}>
-                    <button onClick={() => sepeteEkle(gozluk)} style={cartBtnStyle}><ShoppingCart size={18} /> Ekle</button>
-                    <button onClick={() => favoriIslem(gozluk)} style={favBtnStyle}>
-                      <Heart size={18} fill={isFavorited ? "red" : "none"} color={isFavorited ? "red" : "#666"} />
+                    </Link>
+                    {hasDiscount && (
+                      <div style={{ position: 'absolute', top: '10px', left: '10px', background: '#e53e3e', color: '#fff', fontSize: '0.68rem', fontWeight: '700', padding: '4px 9px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '3px', zIndex: 5 }}>
+                        <Tag size={10} /> {gozluk.indirimYuzdesi > 0 ? `-%${gozluk.indirimYuzdesi}` : 'İNDİRİM'}
+                      </div>
+                    )}
+                    <button onClick={() => handleFav(gozluk)} style={{ position: 'absolute', top: '10px', right: '10px', background: '#fff', border: 'none', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 8px rgba(0,0,0,0.12)', zIndex: 5 }}>
+                      <Heart size={15} fill={fav ? '#e53e3e' : 'none'} color={fav ? '#e53e3e' : '#888'} />
                     </button>
+                    {gozluk.stoktaYok && (
+                      <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: '800', color: '#e53e3e', letterSpacing: '2px', zIndex: 4 }}>
+                        TÜKENDİ
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ padding: '14px', flex: 1 }}>
+                    <span style={{ fontSize: '0.68rem', fontWeight: '700', color: '#D4AF37', letterSpacing: '1.5px', textTransform: 'uppercase' }}>
+                      {gozluk.ozellikler?.Marka}
+                    </span>
+                    <Link to={`/urun/${gozluk.id}`} style={{ textDecoration: 'none' }}>
+                      <h3 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0a0a0a', margin: '3px 0 6px', lineHeight: '1.3' }}>
+                        {gozluk.ad}
+                      </h3>
+                    </Link>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      {hasDiscount && gozluk.eskiFiyat && (
+                        <span style={{ fontSize: '0.82rem', color: '#bbb', textDecoration: 'line-through' }}>
+                          {gozluk.eskiFiyat?.toLocaleString('tr-TR')} TL
+                        </span>
+                      )}
+                      <span style={{ fontSize: '1.05rem', fontWeight: '800', color: hasDiscount ? '#e53e3e' : '#D4AF37' }}>
+                        {gozluk.fiyat?.toLocaleString('tr-TR')} TL
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ padding: '0 14px 14px' }}>
+                    {gozluk.stoktaYok ? (
+                      <div style={{ textAlign: 'center', padding: '10px', background: '#f5f5f3', borderRadius: '10px', fontSize: '0.78rem', color: '#aaa', fontWeight: '600' }}>
+                        Stokta Yok
+                      </div>
+                    ) : (
+                      <button onClick={() => handleAddCart(gozluk)} className="btn-primary" style={{ width: '100%', padding: '10px', fontSize: '0.8rem', borderRadius: '10px' }}>
+                        <ShoppingCart size={14} /> Sepete Ekle
+                      </button>
+                    )}
                   </div>
                 </div>
               );
-            })
-          ) : (
-            <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '100px 20px' }}>
-              <h3 style={{ color: '#888' }}>Kriterlere uygun ürün bulunamadı.</h3>
-              <button onClick={() => setActiveFilters({ minPrice: '', maxPrice: '', selectedFeatures: {} })} style={{ color: '#D4AF37', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>Filtreleri Temizle</button>
-            </div>
-          )}
-        </div>
+            })}
+          </div>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '80px 20px', color: '#999' }}>
+            <div style={{ fontSize: '3rem', marginBottom: '16px' }}>🔍</div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: '700', color: '#333', marginBottom: '8px' }}>Ürün bulunamadı</h3>
+            <button onClick={resetFilters} style={{ marginTop: '16px', padding: '10px 24px', background: '#0a0a0a', color: '#D4AF37', border: 'none', borderRadius: '12px', cursor: 'pointer', fontWeight: '600', fontSize: '0.88rem' }}>
+              Filtreleri Sıfırla
+            </button>
+          </div>
+        )}
       </div>
 
-      <button onClick={() => setIsFilterOpen(true)} style={floatingBtnStyle}>
-        <Filter size={20} /> <span>Filtrele</span>
-      </button>
-
-      {isFilterOpen && (
+      {/* Filter Panel */}
+      {filterOpen && (
         <>
-          <div onClick={() => setIsFilterOpen(false)} style={overlayStyle} />
-          <div style={filterPaneStyle}>
-            <div style={filterHeaderStyle}>
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><Filter size={24} /> Filtreler</h2>
-              <X size={28} onClick={() => setIsFilterOpen(false)} style={{ cursor: 'pointer' }} />
+          <div className="drawer-overlay" onClick={() => setFilterOpen(false)} />
+          <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(380px, 100vw)', background: '#fff', zIndex: 1002, display: 'flex', flexDirection: 'column', animation: 'slideInRight 0.35s cubic-bezier(0.16,1,0.3,1)' }}>
+            <div style={{ padding: '24px', borderBottom: '1px solid #f0f0ee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontWeight: '800', fontSize: '1.1rem', color: '#0a0a0a' }}>Filtrele</h3>
+              <button onClick={() => setFilterOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                <X size={22} color="#666" />
+              </button>
             </div>
 
-            <div style={filterBodyStyle}>
-              <div style={filterSectionStyle}>
-                <h4 style={filterSectionTitle}>Fiyat Aralığı</h4>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+              <div style={{ marginBottom: '28px' }}>
+                <h4 style={{ fontSize: '0.72rem', fontWeight: '800', letterSpacing: '2px', textTransform: 'uppercase', color: '#bbb', marginBottom: '14px' }}>Fiyat Aralığı (TL)</h4>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <input type="number" placeholder="Min" value={tempFilters.minPrice} onChange={(e) => setTempFilters({...tempFilters, minPrice: e.target.value})} style={filterInputStyle} />
-                  <input type="number" placeholder="Max" value={tempFilters.maxPrice} onChange={(e) => setTempFilters({...tempFilters, maxPrice: e.target.value})} style={filterInputStyle} />
+                  <input type="number" placeholder="Min" value={tempFilters.minPrice}
+                    onChange={e => setTempFilters(p => ({ ...p, minPrice: e.target.value }))}
+                    className="input-field" style={{ textAlign: 'center' }} />
+                  <input type="number" placeholder="Max" value={tempFilters.maxPrice}
+                    onChange={e => setTempFilters(p => ({ ...p, maxPrice: e.target.value }))}
+                    className="input-field" style={{ textAlign: 'center' }} />
                 </div>
               </div>
-
-              {filtreGruplari.map((grup) => (
-                <div key={grup.id} style={filterSectionStyle}>
-                  <h4 style={filterSectionTitle}>{grup.baslik}</h4>
+              {FILTER_GROUPS.map(grup => (
+                <div key={grup.id} style={{ marginBottom: '28px' }}>
+                  <h4 style={{ fontSize: '0.72rem', fontWeight: '800', letterSpacing: '2px', textTransform: 'uppercase', color: '#bbb', marginBottom: '14px' }}>{grup.baslik}</h4>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {grup.secenekler.map(opt => {
-                      const isActive = tempFilters.selectedFeatures[grup.id]?.includes(opt);
+                      const active = tempFilters.selectedFeatures[grup.id]?.includes(opt);
                       return (
-                        <div key={opt} onClick={() => handleFeatureToggle(grup.id, opt)}
-                             className={isActive ? 'filter-active' : ''} style={filterLabelStyle}>
+                        <button key={opt} onClick={() => handleFeatureToggle(grup.id, opt)} className={`filter-pill ${active ? 'active' : ''}`}>
                           {opt}
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -198,12 +276,9 @@ const CategoryPage = () => {
               ))}
             </div>
 
-            <div style={filterFooterStyle}>
-              <button style={clearBtnStyle} onClick={() => { 
-                const reset = { minPrice: '', maxPrice: '', selectedFeatures: {} };
-                setTempFilters(reset); setActiveFilters(reset);
-              }}>Sıfırla</button>
-              <button style={applyBtnStyle} onClick={() => { setActiveFilters(tempFilters); setIsFilterOpen(false); }}>Uygula</button>
+            <div style={{ padding: '20px 24px', borderTop: '1px solid #f0f0ee', display: 'flex', gap: '10px' }}>
+              <button onClick={resetFilters}  className="btn-outline" style={{ flex: 1 }}>Sıfırla</button>
+              <button onClick={applyFilters}  className="btn-primary" style={{ flex: 2 }}>Uygula</button>
             </div>
           </div>
         </>
@@ -211,34 +286,5 @@ const CategoryPage = () => {
     </div>
   );
 };
-
-// --- STİLLER ---
-const floatingBtnStyle = { position: 'fixed', bottom: '30px', right: '30px', backgroundColor: '#1a1a1a', color: '#D4AF37', border: '2px solid #D4AF37', padding: '12px 24px', borderRadius: '50px', display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', zIndex: 1000, fontWeight: 'bold', boxShadow: '0 10px 25px rgba(0,0,0,0.3)' };
-const overlayStyle = { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 2000, backdropFilter: 'blur(4px)' };
-const filterPaneStyle = { position: 'fixed', top: 0, right: 0, bottom: 0, width: '350px', backgroundColor: '#fff', zIndex: 2001, display: 'flex', flexDirection: 'column', animation: 'slideIn 0.3s ease-out' };
-const filterHeaderStyle = { padding: '25px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' };
-const filterBodyStyle = { padding: '25px', flex: 1, overflowY: 'auto' };
-const filterFooterStyle = { padding: '25px', borderTop: '1px solid #eee', display: 'flex', gap: '10px' };
-const filterSectionStyle = { marginBottom: '30px' };
-const filterSectionTitle = { fontSize: '0.8rem', color: '#aaa', textTransform: 'uppercase', marginBottom: '15px', fontWeight: 'bold' };
-const filterLabelStyle = { fontSize: '0.85rem', padding: '8px 16px', border: '1px solid #eee', borderRadius: '10px', cursor: 'pointer', backgroundColor: '#fcfcfc', transition: '0.2s' };
-const filterInputStyle = { width: '100%', padding: '12px', border: '1px solid #eee', borderRadius: '10px', outline: 'none' };
-const clearBtnStyle = { flex: 1, padding: '15px', border: '1px solid #ddd', background: '#fff', borderRadius: '12px', cursor: 'pointer', fontWeight: 'bold' };
-const applyBtnStyle = { flex: 2, padding: '15px', background: '#1a1a1a', color: '#D4AF37', border: 'none', borderRadius: '12px', fontWeight: 'bold', cursor: 'pointer' };
-const backLinkStyle = { display: 'flex', alignItems: 'center', gap: '5px', textDecoration: 'none', color: '#888', fontSize: '0.9rem' };
-const gridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '30px' };
-const cardStyle = { background: '#fff', borderRadius: '15px', border: '1px solid #eee', overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' };
-const imgContainer = { position: 'relative', height: '250px', background: '#fcfcfc' };
-const imgStyle = { width: '100%', height: '100%', objectFit: 'contain', padding: '10px' };
-const indirimBadge = { position: 'absolute', top: '10px', right: '10px', background: '#ff4d4d', color: '#fff', padding: '5px 10px', borderRadius: '5px', fontSize: '0.7rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' };
-const brandStyle = { fontSize: '0.75rem', fontWeight: 'bold', color: '#D4AF37' };
-const nameStyle = { fontSize: '1.1rem', margin: '5px 0', fontWeight: '600' };
-
-// YENİ STİLLER: Fiyat gösterimi için tasarlanmış ek stiller
-const priceStyle = { fontSize: '1.2rem', fontWeight: 'bold' };
-const eskiPriceStyle = { fontSize: '1rem', color: '#aaa', textDecoration: 'line-through', fontWeight: '500' };
-
-const cartBtnStyle = { flex: 3, background: '#1a1a1a', color: '#fff', border: 'none', padding: '10px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '5px' };
-const favBtnStyle = { flex: 1, background: '#f5f5f5', border: 'none', borderRadius: '8px', cursor: 'pointer' };
 
 export default CategoryPage;

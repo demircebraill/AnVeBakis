@@ -1,309 +1,275 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
-import { ShoppingCart, Heart, ShieldAlert, Zap } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { ShoppingCart, Heart, ShieldAlert, Zap, ChevronLeft, ZoomIn } from 'lucide-react';
 import { useGlobal } from '../context/CartContext';
-
-const VARSAYILAN_GOZLUKLER = [
-  { id: 1, ad: "Klasik Siyah Güneş Gözlüğü", fiyat: 450, resim: "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=400", resimler: ["https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600"], ozellikler: { Marka: "Inesta+" }, stoktaYok: false }
-];
+import { productService } from '../services/productService';
+import { useToast } from '../components/Toast';
 
 const ProductDetail = () => {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const { sepeteEkle, favoriler, favoriIslem } = useGlobal();
-  const [seciliUrun, setSeciliUrun] = useState(null);
-  const [benzerUrunler, setBenzerUrunler] = useState([]);
-  
-  // AKTİF RESİM VE GÜVENLİ ARKA PLAN ZOOM STATE'İ
-  const [aktifResim, setAktifResim] = useState('');
-  const [zoomStyle, setZoomStyle] = useState({ opacity: 0, backgroundPosition: '0% 0%' });
+  const { id }       = useParams();
+  const navigate     = useNavigate();
+  const { sepeteEkle, favoriIslem, isFavori } = useGlobal();
+  const { showToast } = useToast();
 
-  const tokenKey = localStorage.getItem('userToken');
-  const userData = JSON.parse(localStorage.getItem('userData')) || null;
-  const isAdmin = !!tokenKey && (localStorage.getItem('isAdmin') === 'true' || (userData && userData.role === 'admin'));
+  const [urun, setUrun]               = useState(null);
+  const [benzer, setBenzer]           = useState([]);
+  const [aktifResim, setAktifResim]   = useState('');
+  const [zoomPos, setZoomPos]         = useState({ x: 50, y: 50 });
+  const [isZoomed, setIsZoomed]       = useState(false);
+
+  const isAdmin = !!localStorage.getItem('userToken') &&
+    (localStorage.getItem('isAdmin') === 'true' ||
+     JSON.parse(localStorage.getItem('userData') || 'null')?.role === 'admin');
 
   useEffect(() => {
-    const localVeri = JSON.parse(localStorage.getItem('gozlukler') || '[]');
-    const tumVeri = localVeri.length > 0 ? localVeri : VARSAYILAN_GOZLUKLER;
-
-    const urun = tumVeri.find(u => u.id.toString() === id);
-    setSeciliUrun(urun);
-
-    if (urun) {
-      const ilkGorsel = urun.resimler && urun.resimler.length > 0 ? urun.resimler[0] : urun.resim;
-      setAktifResim(ilkGorsel);
-
-      const marka = urun.ozellikler?.Marka;
-      const eslesenler = tumVeri.filter(u => 
-        u.ozellikler?.Marka === marka && u.id.toString() !== id
-      ).slice(0, 4);
-      setBenzerUrunler(eslesenler);
+    const all = productService.getAll();
+    const found = all.find(u => u.id.toString() === id);
+    setUrun(found || null);
+    if (found) {
+      const first = found.resimler?.[0] || found.resim;
+      setAktifResim(first);
+      const marka = found.ozellikler?.Marka;
+      setBenzer(all.filter(u => u.ozellikler?.Marka === marka && u.id.toString() !== id).slice(0, 4));
     }
-    
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [id]);
 
-  if (!seciliUrun) return <div style={{ padding: '100px', textAlign: 'center' }}>Ürün yükleniyor...</div>;
-
-  const isSelectedFav = favoriler.some(f => f.id === seciliUrun.id);
-
-  // YENİLİK: Titremeyi önleyen akıcı koordinat hesabı
-  const handleMouseMove = (e) => {
+  const handleMouseMove = useCallback((e) => {
     const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-    
-    // Yatay ve dikey yüzdeleri hassas hesapla
-    const x = ((e.clientX - left) / width) * 100;
-    const y = ((e.clientY - top) / height) * 100;
-    
-    setZoomStyle({
-      opacity: 1,
-      backgroundPosition: `${x}% ${y}%`
+    setZoomPos({
+      x: ((e.clientX - left) / width) * 100,
+      y: ((e.clientY - top) / height) * 100,
     });
-  };
+  }, []);
 
-  const handleMouseLeave = () => {
-    setZoomStyle({ opacity: 0, backgroundPosition: '0% 0%' });
-  };
+  const handleAddCart = useCallback(() => {
+    if (!urun) return;
+    sepeteEkle(urun);
+    showToast(`${urun.ad} sepete eklendi`, 'success');
+  }, [urun, sepeteEkle, showToast]);
 
-  const handleHemenAl = () => {
-    sepeteEkle(seciliUrun);
-    if (tokenKey) {
-      navigate('/checkout');
-    } else {
-      navigate('/login');
-    }
-  };
+  const handleFav = useCallback(() => {
+    if (!urun) return;
+    const wasIn = isFavori(urun.id);
+    favoriIslem(urun);
+    showToast(wasIn ? 'Favorilerden kaldırıldı' : 'Favorilere eklendi', wasIn ? 'info' : 'success');
+  }, [urun, favoriIslem, isFavori, showToast]);
 
-  const gosterilecekResimler = seciliUrun.resimler && seciliUrun.resimler.length > 0 
-    ? seciliUrun.resimler 
-    : [seciliUrun.resim];
+  const handleHemenAl = useCallback(() => {
+    if (!urun) return;
+    sepeteEkle(urun);
+    if (localStorage.getItem('userToken')) navigate('/checkout');
+    else navigate('/giris');
+  }, [urun, sepeteEkle, navigate]);
+
+  if (!urun) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', flexDirection: 'column', gap: '16px', color: '#999' }}>
+        <div style={{ width: '48px', height: '48px', borderRadius: '50%', border: '3px solid #f0f0ee', borderTop: '3px solid #D4AF37', animation: 'spin 0.8s linear infinite' }} />
+        <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
+        <p>Ürün yükleniyor...</p>
+      </div>
+    );
+  }
+
+  const isFav   = isFavori(urun.id);
+  const resimler = urun.resimler?.length > 0 ? urun.resimler : [urun.resim];
+  const hasDiscount = urun.etiket === 'İndirimli' || urun.indirimYuzdesi > 0;
 
   return (
-    <div style={{ padding: '40px 10%', maxWidth: '1400px', margin: '0 auto' }}>
-      <div style={{ display: 'flex', gap: '60px', flexWrap: 'wrap', marginBottom: '80px' }}>
-        
-        {/* SOL TARAF: Ürün Görseli Galeri ve Güvenli Büyüteç Yapısı */}
-        <div style={{ flex: '1 1 450px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          
-          {/* BÜYÜK RESİM ALANI */}
-          <div 
-            style={{ 
-              position: 'relative', 
-              overflow: 'hidden', 
-              borderRadius: '25px', 
-              boxShadow: '0 20px 50px rgba(0,0,0,0.08)',
-              backgroundColor: '#fff',
-              cursor: 'zoom-in',
-              width: '100%',
-              paddingTop: '75%', // Sabit 4:3 en-boy oranı koruması (farklı resim boyutlarında zıplamayı önler)
-            }}
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
-          >
-            {/* Orijinal Taban Görsel */}
-            <img 
-              src={aktifResim} 
-              alt={seciliUrun.ad} 
-              style={{ 
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%', 
-                height: '100%',
-                objectFit: 'contain', // Gözlük çerçevelerinin kesilmesini önler
-                display: 'block'
-              }} 
-            />
-            
-            {/* Zoom Yapıldığında Üste Binen Katman (Titremeyi Engelleyen pointerEvents:'none') */}
-            <div 
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                width: '100%',
-                height: '100%',
+    <div style={{ minHeight: '100vh', background: '#fff' }}>
+      <div style={{ maxWidth: '1280px', margin: '0 auto', padding: '24px 24px 80px' }}>
+
+        {/* Breadcrumb */}
+        <button onClick={() => navigate(-1)} style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', color: '#999', cursor: 'pointer', fontSize: '0.85rem', marginBottom: '32px', padding: 0 }}>
+          <ChevronLeft size={16} /> Geri
+        </button>
+
+        {/* Main Layout */}
+        <div style={{ display: 'flex', gap: '64px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+
+          {/* ── Left: Gallery ── */}
+          <div style={{ flex: '1 1 460px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+
+            {/* Main image */}
+            <div
+              style={{ position: 'relative', borderRadius: '24px', background: '#f9f9f7', overflow: 'hidden', cursor: isZoomed ? 'zoom-out' : 'zoom-in', aspectRatio: '4/3' }}
+              onMouseMove={handleMouseMove}
+              onMouseEnter={() => setIsZoomed(true)}
+              onMouseLeave={() => setIsZoomed(false)}
+              onClick={() => setIsZoomed(p => !p)}
+            >
+              <img src={aktifResim} alt={urun.ad} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block', padding: '32px' }} />
+
+              {/* Zoom overlay */}
+              <div style={{
+                position: 'absolute', inset: 0,
                 backgroundImage: `url(${aktifResim})`,
-                backgroundSize: '250%', // Zoom derecesi (İdeal büyüklük: %200 - %250)
+                backgroundSize: '280%',
+                backgroundPosition: `${zoomPos.x}% ${zoomPos.y}%`,
                 backgroundRepeat: 'no-repeat',
-                pointerEvents: 'none', // Fare tetiklemelerini taban div'e paslar, kilit adımdır
-                transition: 'opacity 0.15s ease-out',
-                ...zoomStyle
-              }} 
-            />
+                pointerEvents: 'none',
+                opacity: isZoomed ? 1 : 0,
+                transition: 'opacity 0.2s ease',
+              }} />
 
-            <div style={badgeStyle}>{seciliUrun.stoktaYok ? "STOKTA YOK" : "ÖZEL KOLEKSİYON"}</div>
-          </div>
-
-          {/* KÜÇÜK RESİMLER (ALT GALERİ) */}
-          {gosterilecekResimler.length > 1 && (
-            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
-              {gosterilecekResimler.map((imgUrl, idx) => (
-                <div 
-                  key={idx}
-                  onClick={() => setAktifResim(imgUrl)}
-                  style={{
-                    width: '75px',
-                    height: '60px',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    border: aktifResim === imgUrl ? '2px solid #D4AF37' : '1px solid #eee',
-                    cursor: 'pointer',
-                    transition: '0.2s',
-                    transform: aktifResim === imgUrl ? 'scale(1.05)' : 'none',
-                    boxShadow: aktifResim === imgUrl ? '0 4px 10px rgba(212, 175, 55, 0.2)' : 'none'
-                  }}
-                >
-                  <img src={imgUrl} alt={`Galeri ${idx}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {/* Badges */}
+              {hasDiscount && (
+                <div style={{ position: 'absolute', top: '16px', left: '16px', background: '#e53e3e', color: '#fff', padding: '6px 14px', borderRadius: '10px', fontSize: '0.75rem', fontWeight: '700', letterSpacing: '0.5px' }}>
+                  {urun.indirimYuzdesi > 0 ? `-%${urun.indirimYuzdesi}` : 'İNDİRİM'}
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* SAĞ TARAF: Ürün Bilgileri */}
-        <div style={{ flex: '1 1 400px' }}>
-          <span style={{ color: '#D4AF37', fontWeight: 'bold', fontSize: '0.9rem', letterSpacing: '2px' }}>
-            {seciliUrun.ozellikler?.Marka?.toUpperCase()}
-          </span>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: '800', margin: '10px 0', letterSpacing: '-1px' }}>
-            {seciliUrun.ad}
-          </h1>
-          <p style={{ color: '#1a1a1a', fontSize: '2rem', fontWeight: '300', marginBottom: '30px' }}>
-            {seciliUrun.fiyat} TL
-          </p>
-
-          {!isAdmin ? (
-            <div style={{ display: 'flex', gap: '15px', width: '100%' }}>
-              {seciliUrun.stoktaYok ? (
-                <div style={outOfStockContainerStyle}>
-                  <ShieldAlert size={22} />
-                  <div style={{ textAlign: 'left' }}>
-                    <div style={{ fontWeight: 'bold', fontSize: '1rem' }}>Stoklarımız Tükenmiştir</div>
-                    <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>Çok Yakında Yeniden Stoklarımızda Olacak!</div>
-                  </div>
+              )}
+              {urun.stoktaYok && (
+                <div style={{ position: 'absolute', top: '16px', left: '16px', background: 'rgba(0,0,0,0.7)', color: '#fff', padding: '6px 14px', borderRadius: '10px', fontSize: '0.75rem', fontWeight: '700' }}>
+                  STOKTA YOK
                 </div>
-              ) : (
-                <>
-                  <button onClick={() => sepeteEkle(seciliUrun)} style={cartButtonStyle}>
-                    <ShoppingCart size={20} /> SEPETE EKLE
-                  </button>
-                  
-                  <button onClick={handleHemenAl} style={buyNowButtonStyle}>
-                    <Zap size={20} fill="#1a1a1a" /> HEMEN AL
-                  </button>
-                </>
               )}
 
-              <button 
-                onClick={() => favoriIslem(seciliUrun)}
-                style={{
-                  background: '#fff',
-                  border: '1px solid #1a1a1a',
-                  borderRadius: '15px',
-                  width: '65px',
-                  height: '65px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  transition: '0.3s',
-                  flexShrink: 0
-                }}
-              >
-                <Heart size={24} fill={isSelectedFav ? '#ff4d4d' : 'none'} color={isSelectedFav ? '#ff4d4d' : '#1a1a1a'} />
-              </button>
+              <div style={{ position: 'absolute', bottom: '14px', right: '14px', background: 'rgba(255,255,255,0.9)', borderRadius: '8px', padding: '6px 10px', fontSize: '0.72rem', color: '#888', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <ZoomIn size={12} /> Büyütmek için üzerine gelin
+              </div>
             </div>
-          ) : (
-            <div style={adminViewNoticeStyle}>
-              Yönetici Modu: Bu ürünün stok durumunu veya varlığını ana sayfa panelinden yönetebilirsiniz.
-            </div>
-          )}
 
-          <div style={{ marginTop: '50px' }}>
-            <h3 style={tabTitleStyle}>TEKNİK ÖZELLİKLER</h3>
-            <div style={tableContainerStyle}>
-              {Object.entries(seciliUrun.ozellikler || {}).map(([key, value], index) => (
-                <div key={key} style={{ 
-                  ...tableRowStyle, 
-                  backgroundColor: index % 2 === 0 ? '#fff' : '#fafafa',
-                  borderBottom: '1px solid #f0f0f0'
-                }}>
-                  <span style={{ color: '#999', fontWeight: '500' }}>{key}</span>
-                  <span style={{ color: '#1a1a1a', fontWeight: '600' }}>{value || '---'}</span>
-                </div>
+            {/* Thumbnails */}
+            {resimler.length > 1 && (
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                {resimler.map((img, i) => (
+                  <button key={i} onClick={() => setAktifResim(img)} style={{
+                    width: '72px', height: '72px', borderRadius: '12px', overflow: 'hidden', padding: 0, cursor: 'pointer',
+                    border: aktifResim === img ? '2px solid #D4AF37' : '2px solid #eee',
+                    background: '#f9f9f7',
+                    transform: aktifResim === img ? 'scale(1.05)' : 'none',
+                    transition: 'all 0.2s ease',
+                    boxShadow: aktifResim === img ? '0 4px 12px rgba(212,175,55,0.25)' : 'none',
+                  }}>
+                    <img src={img} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '6px' }} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* ── Right: Info ── */}
+          <div style={{ flex: '1 1 380px' }}>
+            {/* Brand */}
+            <p style={{ fontSize: '0.72rem', fontWeight: '800', letterSpacing: '3px', color: '#D4AF37', textTransform: 'uppercase', marginBottom: '10px' }}>
+              {urun.ozellikler?.Marka}
+            </p>
+
+            {/* Name */}
+            <h1 style={{ fontSize: 'clamp(1.6rem, 3vw, 2.4rem)', fontWeight: '900', color: '#0a0a0a', letterSpacing: '-1px', lineHeight: '1.15', marginBottom: '20px' }}>
+              {urun.ad}
+            </h1>
+
+            {/* Price */}
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', marginBottom: '32px' }}>
+              {hasDiscount && urun.eskiFiyat && (
+                <span style={{ fontSize: '1.2rem', color: '#bbb', textDecoration: 'line-through', fontWeight: '400' }}>
+                  {urun.eskiFiyat.toLocaleString('tr-TR')} TL
+                </span>
+              )}
+              <span style={{ fontSize: 'clamp(1.5rem, 3vw, 2rem)', fontWeight: '300', color: hasDiscount ? '#e53e3e' : '#0a0a0a', letterSpacing: '-0.5px' }}>
+                {urun.fiyat?.toLocaleString('tr-TR')} TL
+              </span>
+            </div>
+
+            {/* Action buttons */}
+            {!isAdmin ? (
+              <div style={{ display: 'flex', gap: '12px', marginBottom: '32px' }}>
+                {urun.stoktaYok ? (
+                  <div style={outOfStockStyle}>
+                    <ShieldAlert size={20} />
+                    <div>
+                      <div style={{ fontWeight: '700', fontSize: '0.95rem' }}>Stoklarımız Tükenmiştir</div>
+                      <div style={{ fontSize: '0.78rem', opacity: 0.7 }}>Yakında yeniden stokta olacak</div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <button onClick={handleAddCart} className="btn-primary" style={{ flex: 1, padding: '18px', fontSize: '0.88rem' }}>
+                      <ShoppingCart size={18} /> SEPETE EKLE
+                    </button>
+                    <button onClick={handleHemenAl} className="btn-gold" style={{ flex: 1, padding: '18px', fontSize: '0.88rem' }}>
+                      <Zap size={18} fill="#0a0a0a" /> HEMEN AL
+                    </button>
+                  </>
+                )}
+                <button onClick={handleFav} style={favBtnStyle(isFav)}>
+                  <Heart size={22} fill={isFav ? '#e53e3e' : 'none'} color={isFav ? '#e53e3e' : '#666'} />
+                </button>
+              </div>
+            ) : (
+              <div style={adminNoticeStyle}>
+                Yönetici Modu: Stok ve vitrin yönetimi için ana sayfayı kullanın.
+              </div>
+            )}
+
+            {/* Specs table */}
+            <div>
+              <p style={{ fontSize: '0.72rem', fontWeight: '800', letterSpacing: '2.5px', color: '#bbb', textTransform: 'uppercase', marginBottom: '16px' }}>
+                TEKNİK ÖZELLİKLER
+              </p>
+              <div style={{ border: '1px solid #f0f0ee', borderRadius: '16px', overflow: 'hidden' }}>
+                {Object.entries(urun.ozellikler || {}).filter(([,v]) => v).map(([key, value], i) => (
+                  <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '13px 20px', background: i % 2 === 0 ? '#fff' : '#fafaf8', borderBottom: '1px solid #f5f5f3' }}>
+                    <span style={{ fontSize: '0.85rem', color: '#999', fontWeight: '500' }}>{key}</span>
+                    <span style={{ fontSize: '0.85rem', color: '#0a0a0a', fontWeight: '700' }}>{value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Similar Products ── */}
+        {benzer.length > 0 && (
+          <div style={{ marginTop: '80px', borderTop: '1px solid #f0f0ee', paddingTop: '64px' }}>
+            <div style={{ textAlign: 'center', marginBottom: '40px' }}>
+              <p className="section-label">{urun.ozellikler?.Marka}</p>
+              <h2 style={{ fontSize: '1.8rem', fontWeight: '800', color: '#0a0a0a', letterSpacing: '-0.5px', marginTop: '8px' }}>
+                Aynı Markadan Seçtiklerimiz
+              </h2>
+            </div>
+            <div className="product-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+              {benzer.map(b => (
+                <Link key={b.id} to={`/urun/${b.id}`} style={{ textDecoration: 'none' }}>
+                  <div className="product-card" style={{ padding: '16px' }}>
+                    <div className="product-img-wrapper" style={{ borderRadius: '14px', marginBottom: '12px' }}>
+                      <img className="img-primary"   src={b.resimler?.[0] || b.resim} alt={b.ad} loading="lazy" />
+                      <img className="img-secondary" src={b.resimler?.[1] || b.resimler?.[0] || b.resim} alt={b.ad} loading="lazy" />
+                    </div>
+                    <p style={{ fontSize: '0.68rem', fontWeight: '700', color: '#D4AF37', letterSpacing: '1.5px', marginBottom: '4px' }}>
+                      {b.ozellikler?.Marka}
+                    </p>
+                    <h4 style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0a0a0a', marginBottom: '6px' }}>{b.ad}</h4>
+                    <p style={{ fontSize: '1rem', fontWeight: '800', color: '#D4AF37' }}>{b.fiyat?.toLocaleString('tr-TR')} TL</p>
+                    {b.stoktaYok && <p style={{ fontSize: '0.75rem', color: '#e53e3e', fontWeight: '700', marginTop: '4px' }}>STOKTA YOK</p>}
+                  </div>
+                </Link>
               ))}
             </div>
           </div>
-        </div>
+        )}
       </div>
-
-      {/* --- SİZİN İÇİN SEÇTİKLERİMİZ --- */}
-      {benzerUrunler.length > 0 && (
-        <div style={{ borderTop: '1px solid #eee', paddingTop: '60px' }}>
-          <h2 style={{ fontSize: '1.8rem', fontWeight: '800', marginBottom: '40px', textAlign: 'center' }}>
-            Aynı Markadan Sizin İçin Seçtiklerimiz
-          </h2>
-          <div style={{ 
-            display: 'grid', 
-            gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', 
-            gap: '30px' 
-          }}>
-            {benzerUrunler.map((urun) => {
-              const isBenzerFav = favoriler.some(f => f.id === urun.id);
-              return (
-                <div key={urun.id} style={{ position: 'relative' }}>
-                  <Link to={`/urun/${urun.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                    <div className="benzer-kart" style={smallCardStyle}>
-                      <img src={urun.resim} alt={urun.ad} style={{ width: '100%', height: '180px', objectFit: 'cover', borderRadius: '15px', opacity: urun.stoktaYok ? 0.5 : 1 }} />
-                      <h4 style={{ marginTop: '15px', fontSize: '1rem' }}>{urun.ad}</h4>
-                      <p style={{ color: '#D4AF37', fontWeight: 'bold', margin: '5px 0 0' }}>{urun.fiyat} TL</p>
-                      {urun.stoktaYok && <div style={{ color: '#ff4d4d', fontSize: '0.75rem', fontWeight: 'bold', marginTop: '4px' }}>STOKTA YOK</div>}
-                    </div>
-                  </Link>
-
-                  {!isAdmin && (
-                    <button 
-                      onClick={() => favoriIslem(urun)}
-                      style={{
-                        position: 'absolute',
-                        top: '15px',
-                        right: '15px',
-                        background: '#fff',
-                        border: '1px solid #f0f0f0',
-                        borderRadius: '50%',
-                        width: '32px',
-                        height: '32px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        boxShadow: '0 4px 8px rgba(0,0,0,0.1)',
-                        zIndex: 10
-                      }}
-                    >
-                      <Heart size={16} fill={isBenzerFav ? '#ff4d4d' : 'none'} color={isBenzerFav ? '#ff4d4d' : '#1a1a1a'} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 };
 
-// --- STİLLER ---
-const badgeStyle = { position: 'absolute', top: '20px', left: '20px', background: '#D4AF37', color: '#fff', padding: '6px 16px', borderRadius: '8px', fontSize: '0.7rem', fontWeight: 'bold', letterSpacing: '1px', boxShadow: '0 4px 12px rgba(212, 175, 55, 0.4)', zIndex: 5 };
-const cartButtonStyle = { flex: 1, background: '#1a1a1a', color: '#fff', padding: '20px', border: 'none', borderRadius: '15px', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', transition: '0.3s' };
-const buyNowButtonStyle = { flex: 1, background: '#D4AF37', color: '#1a1a1a', padding: '20px', border: 'none', borderRadius: '15px', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', transition: '0.3s' };
-const outOfStockContainerStyle = { flex: 1, background: '#fff5f5', color: '#e53e3e', border: '1px dashed #e53e3e', padding: '15px 20px', borderRadius: '15px', display: 'flex', alignItems: 'center', gap: '15px' };
-const adminViewNoticeStyle = { width: '100%', background: '#f9f9f9', border: '1px dashed #D4AF37', color: '#888', padding: '18px', borderRadius: '15px', fontSize: '0.9rem', fontWeight: '500', lineHeight: '1.4' };
-const tableContainerStyle = { border: '1px solid #f0f0f0', borderRadius: '15px', overflow: 'hidden', marginTop: '10px' };
-const tableRowStyle = { display: 'flex', justifyContent: 'space-between', padding: '14px 20px', fontSize: '0.9rem' };
-const tabTitleStyle = { fontSize: '0.85rem', fontWeight: '800', letterSpacing: '2px', color: '#888', marginBottom: '15px', display: 'block' };
-const smallCardStyle = { textAlign: 'center', padding: '15px', borderRadius: '20px', border: '1px solid #f0f0f0', transition: '0.3s' };
+const outOfStockStyle = {
+  flex: 1, background: '#fff5f5', color: '#e53e3e', border: '1px dashed #e53e3e',
+  padding: '16px 20px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '14px',
+};
+
+const favBtnStyle = (isFav) => ({
+  background: isFav ? '#fff5f5' : '#fff', border: `1.5px solid ${isFav ? '#e53e3e' : '#e5e5e3'}`,
+  borderRadius: '16px', width: '64px', height: '64px',
+  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  cursor: 'pointer', transition: 'all 0.2s ease', flexShrink: 0,
+});
+
+const adminNoticeStyle = {
+  background: '#fafaf8', border: '1.5px dashed #D4AF37', color: '#888',
+  padding: '18px', borderRadius: '16px', fontSize: '0.88rem', marginBottom: '32px',
+};
 
 export default ProductDetail;

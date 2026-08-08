@@ -1,65 +1,72 @@
-import { createContext, useState, useContext, useEffect } from 'react';
+import { createContext, useState, useContext, useEffect, useCallback } from 'react';
+import { favoriteService } from '../services/favoriteService';
 
 const GlobalContext = createContext();
 
 export const GlobalProvider = ({ children }) => {
   const [sepet, setSepet] = useState([]);
-  
-  // Kullanıcı oturum state'i (Giriş/Çıkış yapıldığında Navbar'ın anında güncellenmesi için)
+
   const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem('userData');
-    return savedUser ? JSON.parse(savedUser) : null;
+    const saved = localStorage.getItem('userData');
+    return saved ? JSON.parse(saved) : null;
   });
 
-  // Favorileri localStorage'dan başlatıyoruz ki sayfa yenilenince gitmesin
-  const [favoriler, setFavoriler] = useState(() => {
-    const savedFavs = localStorage.getItem('anvebakis_favoriler');
-    return savedFavs ? JSON.parse(savedFavs) : [];
+  const [favoriler, setFavoriler] = useState(() => favoriteService.getAll());
+
+  const [darkMode, setDarkMode] = useState(() => {
+    const saved = localStorage.getItem('anvebakis_theme') === 'dark';
+    document.documentElement.setAttribute('data-theme', saved ? 'dark' : 'light');
+    return saved;
   });
 
-  // Favoriler her değiştiğinde localStorage'a kaydet
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode(prev => {
+      const next = !prev;
+      document.documentElement.setAttribute('data-theme', next ? 'dark' : 'light');
+      localStorage.setItem('anvebakis_theme', next ? 'dark' : 'light');
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
-    localStorage.setItem('anvebakis_favoriler', JSON.stringify(favoriler));
+    favoriteService.save(favoriler);
   }, [favoriler]);
 
-  // Sepetteki TOPLAM ürün sayısını (adet bazlı) hesaplayan değişken
-  const toplamUrunAdedi = sepet.reduce((toplam, urun) => toplam + (urun.miktar || 0), 0);
+  const toplamUrunAdedi = sepet.reduce((total, item) => total + (item.miktar || 0), 0);
 
-  // Sepete Ekleme Fonksiyonu
-  const sepeteEkle = (urun) => {
-    setSepet((oncekiSepet) => {
-      const urunVarMi = oncekiSepet.find((item) => item.id === urun.id);
+  const sepetiTemizle = useCallback(() => setSepet([]), []);
 
-      if (urunVarMi) {
-        return oncekiSepet.map((item) =>
+  const sepeteEkle = useCallback((urun) => {
+    setSepet(prev => {
+      const existing = prev.find(item => item.id === urun.id);
+      if (existing) {
+        return prev.map(item =>
           item.id === urun.id ? { ...item, miktar: (item.miktar || 1) + 1 } : item
         );
       }
-      return [...oncekiSepet, { ...urun, miktar: 1 }];
+      return [...prev, { ...urun, miktar: 1 }];
     });
-  };
+  }, []);
 
-  // Favori Ekleme/Çıkarma Fonksiyonu (Toggle Mantığı)
-  const favoriIslem = (urun) => {
-    const varMi = favoriler.find(f => f.id === urun.id);
-    if (varMi) {
-      setFavoriler(favoriler.filter(f => f.id !== urun.id));
-    } else {
-      setFavoriler([...favoriler, urun]);
-    }
-  };
+  const favoriIslem = useCallback((urun) => {
+    setFavoriler(prev => {
+      const { updated } = favoriteService.toggle(urun, prev);
+      return updated;
+    });
+  }, []);
+
+  const isFavori = useCallback((id) => {
+    return favoriler.some(f => f.id === id);
+  }, [favoriler]);
 
   return (
-    <GlobalContext.Provider value={{ 
-      sepet, 
-      setSepet, 
-      favoriler, 
-      setFavoriler, 
-      sepeteEkle, 
-      favoriIslem,
-      toplamUrunAdedi,
-      user,
-      setUser
+    <GlobalContext.Provider value={{
+      sepet, setSepet,
+      favoriler, setFavoriler,
+      sepeteEkle, favoriIslem, isFavori,
+      toplamUrunAdedi, sepetiTemizle,
+      user, setUser,
+      darkMode, toggleDarkMode,
     }}>
       {children}
     </GlobalContext.Provider>
